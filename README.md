@@ -33,6 +33,12 @@ Local-first closed-loop workstation security engine with a warm **Hearthside ("A
 npm --prefix frontend run build
 ```
 
-## Credits
+## Closed Loop with Maestro'D ThreatModeling
+
+Neon-Board-Sentinel works standalone out of the box, and pairs natively over local HTTP/JSON with its sister project [**Maestro'D ThreatModeling**](https://github.com/agilecatalyst/maestro-d-threat-modeling) — import live Threat Models (`TM-01..TM-xx`) as runtime detection context and push human-approved findings back.
+
+## License & Credits
+
+Released under the [MIT License](LICENSE).
 
 Co-created by Dirk Verstraete and multiple other alternative intelligences to amplify the implementations. Built for the community — *nullius in verba*.
