@@ -1,0 +1,64 @@
+rules:
+  - id: AI-001
+    title: Local LLM server exposed on non-loopback interface
+    severity: high
+    description: Detects local inference ports (8080, 1234, 11434, 8002) bound to 0.0.0.0 or LAN interfaces.
+    mitre_techniques: ["T1190", "AML.T0040"]
+    threat_codes: ["TM-01"]
+    match:
+      event_type: ["network_listen"]
+      local_port: [8080, 1234, 11434, 8002]
+      local_addr_not_in: ["127.0.0.1", "::1", "localhost"]
+
+  - id: AI-002
+    title: Unexpected process querying local LLM inference endpoint
+    severity: medium
+    description: Detects shell utilities or untrusted processes invoking local LLM APIs (anti living-off-the-local-model).
+    mitre_techniques: ["AML.T0040", "T1059"]
+    threat_codes: ["TM-02"]
+    match:
+      event_type: ["network_connect", "llm_access"]
+      remote_port: [8080, 1234, 11434, 8002]
+      process_name_in: ["sh", "bash", "zsh", "curl", "wget", "nc", "ncat"]
+
+  - id: PERS-001
+    title: New or modified persistence entry in watched LaunchAgents directory
+    severity: high
+    description: Detects creation or modification of a plist or startup file in a watched persistence directory.
+    mitre_techniques: ["T1543.001"]
+    threat_codes: ["TM-03"]
+    match:
+      event_type: ["persistence_change", "file_change"]
+      file_path_contains: ["LaunchAgents", "LaunchDaemons", "fake-launchagents", ".plist"]
+
+  - id: EXEC-001
+    title: Scripting or AI runtime spawning suspicious shell command
+    severity: high
+    description: Detects python/node/agent runtimes spawning shells with pipe-to-shell, base64 decode, or curl/wget execution.
+    mitre_techniques: ["T1059.004", "T1059.006"]
+    threat_codes: ["TM-04"]
+    match:
+      event_type: ["process_start"]
+      cmdline_regex: "(?i)(curl\\s+[^|]+\\|\\s*(sh|bash|zsh)|base64\\s+(-d|--decode)\\s*\\||python[0-9.]*\\s+-c\\s+.*(socket|subprocess|os\\.system)|/dev/tcp/|sentinel-drill-exec)"
+
+  - id: CRED-001
+    title: Unexpected process touching sensitive credential path metadata
+    severity: high
+    description: Detects non-standard processes referencing SSH keys, cloud credentials, or CLI auth configs.
+    mitre_techniques: ["T1552.001", "T1552.004"]
+    threat_codes: ["TM-05"]
+    match:
+      event_type: ["file_change", "process_start"]
+      cmdline_or_path_contains: ["/.ssh/id_", "/.aws/credentials", "/.config/gh/hosts.yml", "fake-credentials"]
+      process_name_not_in: ["ssh", "ssh-agent", "git", "gh"]
+
+  - id: NET-001
+    title: Shell or script opening unexpected external or staging network connection
+    severity: medium
+    description: Detects interactive shells or temporary scripts opening outbound network connections.
+    mitre_techniques: ["T1071.001", "T1041"]
+    threat_codes: ["TM-06"]
+    match:
+      event_type: ["network_connect"]
+      process_name_in: ["sh", "bash", "zsh", "nc", "ncat", "python3", "python"]
+      cmdline_or_path_contains: ["sentinel-drill", "/tmp/", "curl", "socket"]

@@ -1,0 +1,12 @@
+fastapi>=0.136.0
+uvicorn[standard]>=0.34.0
+pydantic>=2.11.0
+httpx>=0.28.0
+pyyaml>=6.0.2
+networkx>=3.4
+psutil>=7.0.0
+onnxruntime>=1.22.0
+tokenizers>=0.21.0
+huggingface-hub>=0.30.0
+numpy>=2.2.0
+pytest>=8.3.0
