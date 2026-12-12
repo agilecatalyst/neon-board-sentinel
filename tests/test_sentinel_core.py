@@ -266,3 +266,30 @@ def test_api_ingest_config_ssrf_and_rule_approval(tmp_path: Path):
         "id: CUSTOM-001\ntitle: Test custom rule\nseverity: medium\nmatch:\n  event_type: [process_start]\n  process_name_in: [nc]\n"
     )
     assert valid.id == "CUSTOM-001"
+
+
+def test_api_safe_drill_presets_and_hearth_reset(tmp_path: Path):
+    app = create_app(db_path=tmp_path / "drill_sentinel.db", enable_onnx_judge=False)
+    client = TestClient(app)
+
+    for preset in ("classic_injection", "base64_semantic", "unicode_tags", "cyrillic_homoglyph", "exposed_llm_port"):
+        res = client.post("/drill/run", json={"preset": preset})
+        assert res.status_code == 200
+        data = res.json()
+        assert data["harmless_sandbox"] is True
+        assert data["preset"] == preset
+        assert len(data["new_alerts"]) >= 1
+        assert len(data["chain_ids"]) >= 1
+
+    assert client.get("/chains").json()["count"] >= 1
+    assert client.get("/alerts").json()["count"] >= 5
+
+    # Reset clears runtime telemetry while keeping config intact
+    client.put("/config", json={"judge_mode": "heuristic_only"})
+    cleared = client.post("/reset")
+    assert cleared.status_code == 200
+    assert cleared.json()["cleared"] is True
+    assert client.get("/chains").json()["count"] == 0
+    assert client.get("/alerts").json()["count"] == 0
+    assert client.get("/config").json()["judge_mode"] == "heuristic_only"
+

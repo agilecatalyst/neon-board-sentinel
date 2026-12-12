@@ -34,7 +34,7 @@ def _collect_lsof_listeners() -> List[Dict[str, Any]]:
         parts = line.split()
         if len(parts) < 9:
             continue
-        name = parts[0]
+        name = parts[0].replace("\\x20", " ")
         try:
             pid = int(parts[1])
         except ValueError:

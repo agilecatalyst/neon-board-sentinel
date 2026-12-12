@@ -236,3 +236,16 @@ class SentinelStore:
             (json.dumps(doc, ensure_ascii=False),),
         )
         self._conn.commit()
+
+    def clear_runtime_data(self) -> None:
+        """Clear runtime events/alerts/chains/analyses/proposals while keeping config & linked TM."""
+        self._conn.executescript(
+            """
+            DELETE FROM events;
+            DELETE FROM alerts;
+            DELETE FROM chains;
+            DELETE FROM analyses;
+            DELETE FROM rule_proposals;
+            """
+        )
+        self._conn.commit()
