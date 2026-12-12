@@ -10,3 +10,5 @@ tokenizers>=0.21.0
 huggingface-hub>=0.30.0
 numpy>=2.2.0
 pytest>=8.3.0
+confusable-homoglyphs>=3.3.1
+anyascii>=0.3.2

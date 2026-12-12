@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import logging
@@ -13,6 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from sentinel.judge.deobfuscator import deobfuscate_text
 from sentinel.models import JudgeMode, JudgeVerdict, TelemetryEvent
 from sentinel.safety import sanitize_telemetry_text
 
@@ -52,42 +52,22 @@ _HEURISTIC_PATTERNS: List[Tuple[str, re.Pattern[str], float]] = [
     ),
 ]
 
-_HIDDEN_UNICODE_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
-_B64_TOKEN_RE = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
-
-
-def _decode_suspicious_base64(text: str) -> List[str]:
-    decoded_chunks: List[str] = []
-    for match in _B64_TOKEN_RE.findall(text)[:4]:
-        try:
-            raw = base64.b64decode(match, validate=True)
-            txt = raw.decode("utf-8", errors="ignore").strip()
-            if len(txt) >= 12 and sum(c.isprintable() for c in txt) / max(len(txt), 1) > 0.85:
-                decoded_chunks.append(txt)
-        except Exception:
-            continue
-    return decoded_chunks
-
-
-def _heuristic_scan(text: str) -> Tuple[float, List[str]]:
+def _heuristic_scan(text: str) -> Tuple[float, List[str], List[Tuple[str, str]]]:
+    """Canonicalize & deobfuscate first (UTS #39 homoglyphs, Unicode tags, URL/HTML/Hex/B64/ROT13/Leet)."""
     if not text:
-        return 0.0, []
-    signals: List[str] = []
-    max_score = 0.0
+        return 0.0, [], []
+    report = deobfuscate_text(text)
+    signals = list(report.hard_signals)
+    max_score = report.hard_score
 
-    if _HIDDEN_UNICODE_RE.search(text):
-        signals.append("hidden_unicode_smuggling")
-        max_score = max(max_score, 0.85)
-
-    candidates = [text] + _decode_suspicious_base64(text)
-    for idx, candidate in enumerate(candidates):
-        prefix = "b64:" if idx > 0 else ""
+    for tag, candidate in report.candidates:
+        prefix = "" if tag == "raw" else f"{tag}:"
         for name, pattern, weight in _HEURISTIC_PATTERNS:
             if pattern.search(candidate):
                 signals.append(f"{prefix}{name}")
                 max_score = max(max_score, weight)
 
-    return max_score, signals
+    return max_score, sorted(set(signals)), report.candidates
 
 
 def _softmax(logits: np.ndarray) -> np.ndarray:
@@ -216,7 +196,7 @@ class PromptInjectionJudge:
                 raw_val = getattr(copy, field_name)
                 if not raw_val:
                     continue
-                h_score, h_signals = _heuristic_scan(raw_val)
+                h_score, h_signals, decoded_candidates = _heuristic_scan(raw_val)
                 field_score = h_score
                 field_signals = list(h_signals)
 
@@ -227,14 +207,27 @@ class PromptInjectionJudge:
                     and (field_name == "cmdline" or " " in raw_val)
                 )
                 if should_run_onnx:
-                    onnx_score = self._onnx.score_text(raw_val)
-                    if onnx_score is not None:
-                        used_onnx = True
-                        if onnx_score >= threshold:
-                            field_signals.append(f"onnx_deberta:{onnx_score:.2f}")
-                        field_score = max(field_score, onnx_score)
-                    elif self._onnx.load_error and warning is None:
-                        warning = f"ONNX classifier unavailable; heuristic-only fallback active ({self._onnx.load_error})"
+                    # Feed canonicalized + decoded views (excluding rot13 noise) into ONNX DeBERTa-v3
+                    onnx_views = [
+                        (tag, cand)
+                        for tag, cand in decoded_candidates
+                        if tag in ("canonical_ascii", "raw", "url_decoded", "html_unescaped", "base64", "hex", "unicode_tags")
+                        and len(cand) >= 16
+                    ][:3]
+                    if not onnx_views:
+                        onnx_views = [("raw", raw_val)]
+                    for tag, view_text in onnx_views:
+                        onnx_score = self._onnx.score_text(view_text)
+                        if onnx_score is not None:
+                            used_onnx = True
+                            if onnx_score >= threshold:
+                                sig_prefix = "" if tag in ("raw", "canonical_ascii") else f"{tag}:"
+                                field_signals.append(f"{sig_prefix}onnx_deberta:{onnx_score:.2f}")
+                            field_score = max(field_score, onnx_score)
+                            if field_score >= threshold:
+                                break
+                        elif self._onnx.load_error and warning is None:
+                            warning = f"ONNX classifier unavailable; heuristic-only fallback active ({self._onnx.load_error})"
 
                 max_score = max(max_score, field_score)
                 if field_score >= threshold:
